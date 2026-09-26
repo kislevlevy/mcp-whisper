@@ -37,12 +37,25 @@ class TranscriptSegment:
         e_h, e_m, e_s = int(self.end // 3600), int((self.end % 3600) // 60), self.end % 60
         return f"[{s_h:02d}:{s_m:02d}:{s_s:05.2f} -> {e_h:02d}:{e_m:02d}:{e_s:05.2f}]"
 
+    @property
+    def simple_timestamp(self) -> str:
+        """Formatted start timestamp [HH:MM:SS] for Option 2."""
+        h = int(self.start // 3600)
+        m = int((self.start % 3600) // 60)
+        s = int(self.start % 60)
+        return f"[{h:02d}:{m:02d}:{s:02d}]"
+
 
 @dataclass
 class TranscriptResult:
-    """Complete transcription result."""
+    """Complete transcription result containing the 3 format options."""
 
     segments: list[TranscriptSegment] = field(default_factory=list)
+    # Option 1: no segments, just one line of text
+    single_line_text: str = ""
+    # Option 2: just text where each sentence is on a new line: [HH:MM:SS] Huh?
+    sentence_lines_text: str = ""
+    # Option 3 is segments itself (in json format when serialized)
     text: str = ""
     timestamped_text: str = ""
     language: str | None = None
@@ -126,12 +139,15 @@ def _transcribe_faster_whisper(
         raw_segments.append({"start": seg.start, "end": seg.end, "text": seg.text})
 
     segments = _chunk_segments(raw_segments)
-    full_text = "\n".join(s.text for s in segments)
+    single_line = " ".join(s.text for s in segments)
+    sentence_lines = "\n".join(f"{s.simple_timestamp} {s.text}" for s in segments)
     timestamped = "\n".join(f"{s.timestamp} {s.text}" for s in segments)
 
     return TranscriptResult(
         segments=segments,
-        text=full_text,
+        single_line_text=single_line,
+        sentence_lines_text=sentence_lines,
+        text=sentence_lines,
         timestamped_text=timestamped,
         language=info.language,
         language_probability=info.language_probability,
@@ -165,14 +181,17 @@ def _transcribe_mlx_whisper(
 
     raw_segments = raw_result.get("segments", [])
     segments = _chunk_segments(raw_segments)
-    full_text = "\n".join(s.text for s in segments)
+    single_line = " ".join(s.text for s in segments)
+    sentence_lines = "\n".join(f"{s.simple_timestamp} {s.text}" for s in segments)
     timestamped = "\n".join(f"{s.timestamp} {s.text}" for s in segments)
 
     detected_lang = raw_result.get("language") or language
 
     return TranscriptResult(
         segments=segments,
-        text=full_text,
+        single_line_text=single_line,
+        sentence_lines_text=sentence_lines,
+        text=sentence_lines,
         timestamped_text=timestamped,
         language=detected_lang,
         language_probability=None,

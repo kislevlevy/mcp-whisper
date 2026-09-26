@@ -35,12 +35,20 @@ Built using the Model Context Protocol (MCP 2.0 / `2026-07-28` protocol) over St
 | :--- | :--- | :--- | :--- |
 | `url` | `string` | *(required)* | YouTube video URL (e.g. `https://www.youtube.com/watch?v=...`) |
 | `language` | `string` | `"auto"` | `"auto"`, `"he"` / `"hebrew"`, or ISO 639-1 code (`"en"`, `"es"`, `"fr"`, etc.) |
+| `return_option` | `string` | `"all"` | `"1"` (single line), `"2"` (sentence lines), `"3"` (JSON segments), or `"all"` |
+
+### 3 Return Options
+
+1. **Option 1 (`return_option="1"` or `"single_line"`)**: No segments, just one continuous line of text.
+2. **Option 2 (`return_option="2"` or `"sentences"`)**: Just text where each sentence is in a new line formatted with timestamp: `[00:00:39] Huh?`.
+3. **Option 3 (`return_option="3"` or `"segments"`)**: Timestamped segments in JSON format (`[{"start": 0.0, "end": 2.5, "text": "..."}]`).
+4. **All (`return_option="all"`)**: All 3 representations populated in the response object.
 
 ### Language Handling Logic
 
 ```mermaid
 flowchart TD
-    A["transcribe_video(url, language)"] --> B{"language == 'auto'?"}
+    A["transcribe_video(url, language, return_option)"] --> B{"language == 'auto'?"}
     B -- Yes --> C["Inspect YouTube Metadata (yt-dlp)"]
     C --> D{"Language in metadata?"}
     D -- "Hebrew ('he')" --> E["Use ivrit-ai Whisper Large V3 Turbo (lang='he')"]
@@ -50,22 +58,24 @@ flowchart TD
     B -- "Specific language ('en', 'es', ...)" --> H["Use Large V3 Turbo with specified lang"]
 ```
 
-### Sample Output
+### Sample Output (`return_option="all"`)
 
 ```json
 {
-  "text": "Welcome to this tutorial.\nIn this video we are going to explore Whisper models.\nLet's get started.",
-  "timestamped_text": "[00:00:00.00 -> 00:00:02.50] Welcome to this tutorial.\n[00:00:02.50 -> 00:00:06.10] In this video we are going to explore Whisper models.\n[00:00:06.10 -> 00:00:08.30] Let's get started.",
-  "segments": [
+  "selected_option": "all",
+  "option_1_single_line": "Welcome to this tutorial. In this video we are going to explore Whisper models. Let's get started.",
+  "option_2_sentences": "[00:00:00] Welcome to this tutorial.\n[00:00:02] In this video we are going to explore Whisper models.\n[00:00:39] Let's get started.",
+  "option_3_segments": [
     { "start": 0.0, "end": 2.5, "text": "Welcome to this tutorial." },
     { "start": 2.5, "end": 6.1, "text": "In this video we are going to explore Whisper models." },
-    { "start": 6.1, "end": 8.3, "text": "Let's get started." }
+    { "start": 39.0, "end": 41.2, "text": "Let's get started." }
   ],
+  "text": "[00:00:00] Welcome to this tutorial.\n[00:00:02] In this video we are going to explore Whisper models.\n[00:00:39] Let's get started.",
   "language": "en",
   "language_source": "youtube_metadata",
   "engine_used": "mlx-whisper (Apple Silicon Metal GPU)",
   "model_used": "mlx-community/whisper-large-v3-turbo",
-  "duration": 8.3
+  "duration": 41.2
 }
 ```
 

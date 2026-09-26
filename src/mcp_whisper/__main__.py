@@ -54,18 +54,27 @@ def _warmup() -> None:
     print("Warmup complete. Model cached successfully.", flush=True)
 
 
-def _transcribe_cli(url: str, language: str) -> None:
+def _transcribe_cli(url: str, language: str, option: str) -> None:
     """Transcribe a video directly from the command line for testing."""
     import asyncio
+    import json
     from .server import transcribe_video
 
-    print(f"Transcribing {url} (language={language})...")
-    res = asyncio.run(transcribe_video(url=url, language=language))
+    print(f"Transcribing {url} (language={language}, option={option})...")
+    res = asyncio.run(transcribe_video(url=url, language=language, return_option=option))
     print(f"\n--- Engine: {res.engine_used} | Model: {res.model_used} | Lang: {res.language} ({res.language_source}) ---")
-    print("\n--- Sentences (Chunked) ---")
-    print(res.text)
-    print("\n--- Timestamped ---")
-    print(res.timestamped_text)
+
+    if res.option_1_single_line:
+        print("\n=== Option 1: Single Line of Text ===")
+        print(res.option_1_single_line)
+
+    if res.option_2_sentences:
+        print("\n=== Option 2: Sentences (New line per sentence: [00:00:39] Huh?) ===")
+        print(res.option_2_sentences)
+
+    if res.option_3_segments:
+        print("\n=== Option 3: Segments in JSON Format ===")
+        print(json.dumps([s.model_dump() for s in res.option_3_segments], indent=2, ensure_ascii=False))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -81,6 +90,12 @@ def main(argv: list[str] | None = None) -> int:
     transcribe_cmd = sub.add_parser("transcribe", help="test transcription from CLI")
     transcribe_cmd.add_argument("url", help="YouTube video URL")
     transcribe_cmd.add_argument("--lang", default="auto", help="Language code or 'auto'")
+    transcribe_cmd.add_argument(
+        "--option",
+        default="all",
+        choices=["1", "2", "3", "all", "single_line", "sentences", "segments"],
+        help="Transcript return option: 1 (single line), 2 ([00:00:39] Huh?), 3 (json segments), or all",
+    )
 
     args = parser.parse_args(argv)
 
@@ -90,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "warmup":
             _warmup()
         elif args.command == "transcribe":
-            _transcribe_cli(args.url, args.lang)
+            _transcribe_cli(args.url, args.lang, args.option)
         return 0
     except (ValueError, OSError, RuntimeError, KeyboardInterrupt) as exc:
         print(str(exc), file=sys.stderr)

@@ -27,14 +27,24 @@ class SegmentInfo(BaseModel):
 
 
 class TranscriptionResult(BaseModel):
-    text: str = Field(
-        description="Full transcript formatted with one sentence per line to prevent long run-on lines."
+    selected_option: str = Field(
+        description="The return option selected: '1' (single line), '2' (timestamped sentence lines), '3' (json segments), or 'all'."
     )
-    timestamped_text: str = Field(
-        description="Transcript formatted with [HH:MM:SS -> HH:MM:SS] timestamps for each sentence."
+    option_1_single_line: str | None = Field(
+        default=None,
+        description="Option 1: No segments, just one continuous line of text.",
     )
-    segments: list[SegmentInfo] = Field(
-        description="List of timestamped sentence segments."
+    option_2_sentences: str | None = Field(
+        default=None,
+        description="Option 2: Just text where each sentence is in a new line formatted like [00:00:39] Huh?",
+    )
+    option_3_segments: list[SegmentInfo] | None = Field(
+        default=None,
+        description="Option 3: Segments in JSON format (timestamped list with start, end, and text).",
+    )
+    text: str | None = Field(
+        default=None,
+        description="Convenience field containing the primary transcript text for the selected option.",
     )
     language: str | None = Field(
         default=None, description="Language used/detected for transcription."
@@ -61,9 +71,12 @@ mcp = MCPServer(
     version="0.1.0",
     instructions=(
         "Transcribe YouTube videos to text using Whisper. Call transcribe_video "
-        "with a YouTube URL and optionally a language. If language is 'auto', "
-        "the tool checks YouTube metadata first. Uses Whisper Large V3 Turbo for "
-        "all languages, and ivrit-ai Large V3 Turbo for Hebrew. Fast GPU acceleration "
+        "with a YouTube URL, optionally a language, and return_option ('1', '2', '3', or 'all'). "
+        "Option 1: no segments just one line of text. "
+        "Option 2: each sentence on a new line prefixed with [HH:MM:SS] (e.g. [00:00:39] Huh?). "
+        "Option 3: segments in JSON format. "
+        "If language is 'auto', checks YouTube metadata first. Uses Whisper Large V3 Turbo "
+        "for all languages, and ivrit-ai Large V3 Turbo for Hebrew. Fast GPU acceleration "
         "on Apple Silicon via MLX, and cross-platform CPU/GPU inference via faster-whisper."
     ),
 )
@@ -73,8 +86,9 @@ mcp = MCPServer(
 async def transcribe_video(
     url: str,
     language: str = "auto",
+    return_option: str = "all",
 ) -> TranscriptionResult:
-    """Download and transcribe a YouTube video, returning a sentence-chunked transcript.
+    """Download and transcribe a YouTube video with 3 transcript return options.
 
     Args:
         url: YouTube video URL (e.g. https://www.youtube.com/watch?v=...).
@@ -85,10 +99,16 @@ async def transcribe_video(
             - "he" or "hebrew": Hebrew. Uses ivrit-ai Whisper Large V3 Turbo model.
             - Any ISO 639-1 code (e.g. "en", "es", "fr", "ja", "de"): Uses default
                       Whisper Large V3 Turbo model with the specified language.
+        return_option: Transcript return format:
+            - "1" (or "single_line"): Option 1 - no segments, just one line of text.
+            - "2" (or "sentences"): Option 2 - text where each sentence is in a new line
+                                    like [00:00:39] Huh?
+            - "3" (or "segments"): Option 3 - segments in JSON format ([{"start", "end", "text"}]).
+            - "all" (default): Returns all 3 format options populated in the response.
 
     Returns:
-        TranscriptionResult containing chunked sentences, timestamps, language info,
-        and the engine/model used.
+        TranscriptionResult containing the requested format options, language info,
+        and engine/model used.
     """
     lang_clean = (language or "auto").strip().lower()
     target_language: str | None = None
@@ -118,13 +138,31 @@ async def transcribe_video(
             lambda: transcribe(audio_path, target_language)
         )
 
-        return TranscriptionResult(
-            text=result.text,
-            timestamped_text=result.timestamped_text,
-            segments=[
+        opt = str(return_option).strip().lower()
+        include_1 = opt in ("1", "single_line", "single", "one_line", "all")
+        include_2 = opt in ("2", "sentences", "sentence_lines", "lines", "all")
+        include_3 = opt in ("3", "segments", "json", "all")
+
+        op1 = result.single_line_text if include_1 else None
+        op2 = result.sentence_lines_text if include_2 else None
+        op3 = (
+            [
                 SegmentInfo(start=seg.start, end=seg.end, text=seg.text)
                 for seg in result.segments
-            ],
+            ]
+            if include_3
+            else None
+        )
+
+        # Primary text field according to selected option
+        primary_text = op1 if opt in ("1", "single_line", "single", "one_line") else op2
+
+        return TranscriptionResult(
+            selected_option=return_option,
+            option_1_single_line=op1,
+            option_2_sentences=op2,
+            option_3_segments=op3,
+            text=primary_text,
             language=result.language or target_language,
             language_source=language_source,
             engine_used=result.engine_used,
