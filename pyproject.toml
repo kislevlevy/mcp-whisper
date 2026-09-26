@@ -1,0 +1,29 @@
+[project]
+name = "mcp-whisper"
+version = "0.1.0"
+description = "MCP Server for transcribing YouTube videos using Whisper models"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "mcp>=2.0.0,<3",
+    "faster-whisper>=1.1.0",
+    "yt-dlp>=2025.1.0",
+    "pydantic>=2.11",
+    "uvicorn>=0.34",
+]
+
+[project.optional-dependencies]
+mac = ["mlx-whisper>=0.4.0"]
+
+[project.scripts]
+mcp-whisper = "mcp_whisper.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8.3"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mcp_whisper"]

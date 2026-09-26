@@ -1,0 +1,29 @@
+name: mcp-whisper
+
+x-image: &image
+  build: .
+  image: mcp-whisper:latest
+  env_file:
+    - path: .env
+      required: false
+
+services:
+  server:
+    <<: *image
+    command: ["serve"]
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PORT:-8000}:8000"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - WHISPER_ENGINE=faster-whisper
+      - FW_DEFAULT_MODEL=${FW_DEFAULT_MODEL:-large-v3-turbo}
+      - FW_HEBREW_MODEL=${FW_HEBREW_MODEL:-ivrit-ai/whisper-large-v3-turbo-ct2}
+      - COMPUTE_TYPE=${COMPUTE_TYPE:-int8}
+      - DEVICE=${DEVICE:-cpu}
+    volumes:
+      - models:/models
+    restart: unless-stopped
+
+volumes:
+  models:
