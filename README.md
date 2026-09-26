@@ -35,12 +35,12 @@ Built using the Model Context Protocol (MCP 2.0 / `2026-07-28` protocol) over St
 | :--- | :--- | :--- | :--- |
 | `url` | `string` | *(required)* | YouTube video URL (e.g. `https://www.youtube.com/watch?v=...`) |
 | `language` | `string` | `"auto"` | `"auto"`, `"he"` / `"hebrew"`, or ISO 639-1 code (`"en"`, `"es"`, `"fr"`, etc.) |
-| `return_option` | `string` | `"all"` | `"1"` (single line), `"2"` (sentence lines), `"3"` (JSON segments), or `"all"` |
+| `return_option` | `string` | `"2"` | `"2"` (sentence lines - **default**), `"1"` (single line), `"3"` (JSON segments), or `"all"` |
 
 ### 3 Return Options
 
-1. **Option 1 (`return_option="1"` or `"single_line"`)**: No segments, just one continuous line of text.
-2. **Option 2 (`return_option="2"` or `"sentences"`)**: Just text where each sentence is in a new line formatted with timestamp: `[00:00:39] Huh?`.
+1. **Option 2 (`return_option="2"` or `"sentences"`) — DEFAULT**: Text where each sentence is on a new line prefixed with its timestamp: `[00:00:39] Huh?`.
+2. **Option 1 (`return_option="1"` or `"single_line"`)**: No segments, just one continuous line of text.
 3. **Option 3 (`return_option="3"` or `"segments"`)**: Timestamped segments in JSON format (`[{"start": 0.0, "end": 2.5, "text": "..."}]`).
 4. **All (`return_option="all"`)**: All 3 representations populated in the response object.
 

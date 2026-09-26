@@ -86,7 +86,7 @@ mcp = MCPServer(
 async def transcribe_video(
     url: str,
     language: str = "auto",
-    return_option: str = "all",
+    return_option: str = "2",
 ) -> TranscriptionResult:
     """Download and transcribe a YouTube video with 3 transcript return options.
 
@@ -100,11 +100,11 @@ async def transcribe_video(
             - Any ISO 639-1 code (e.g. "en", "es", "fr", "ja", "de"): Uses default
                       Whisper Large V3 Turbo model with the specified language.
         return_option: Transcript return format:
-            - "1" (or "single_line"): Option 1 - no segments, just one line of text.
-            - "2" (or "sentences"): Option 2 - text where each sentence is in a new line
+            - "2" (or "sentences") (DEFAULT): Option 2 - text where each sentence is in a new line
                                     like [00:00:39] Huh?
+            - "1" (or "single_line"): Option 1 - no segments, just one line of text.
             - "3" (or "segments"): Option 3 - segments in JSON format ([{"start", "end", "text"}]).
-            - "all" (default): Returns all 3 format options populated in the response.
+            - "all": Returns all 3 format options populated in the response.
 
     Returns:
         TranscriptionResult containing the requested format options, language info,

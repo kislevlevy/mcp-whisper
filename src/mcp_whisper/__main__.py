@@ -92,9 +92,9 @@ def main(argv: list[str] | None = None) -> int:
     transcribe_cmd.add_argument("--lang", default="auto", help="Language code or 'auto'")
     transcribe_cmd.add_argument(
         "--option",
-        default="all",
+        default="2",
         choices=["1", "2", "3", "all", "single_line", "sentences", "segments"],
-        help="Transcript return option: 1 (single line), 2 ([00:00:39] Huh?), 3 (json segments), or all",
+        help="Transcript return option (default: 2): 1 (single line), 2 ([00:00:39] Huh?), 3 (json segments), or all",
     )
 
     args = parser.parse_args(argv)
