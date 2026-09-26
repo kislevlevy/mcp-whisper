@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import yt_dlp
@@ -12,11 +13,24 @@ from .config import settings
 logger = logging.getLogger(__name__)
 
 
+def normalize_url(url: str) -> str:
+    """Clean and normalize a YouTube URL.
+
+    Strips shell backslash escapes (e.g. \\?, \\=, \\& from zsh/bash auto-escaping),
+    surrounding quotes, and whitespace.
+    """
+    clean = url.strip().strip("'\"")
+    clean = clean.replace(r"\?", "?").replace(r"\=", "=").replace(r"\&", "&")
+    clean = re.sub(r"\\([?=&/#])", r"\1", clean)
+    return clean
+
+
 def download_audio(url: str) -> Path:
     """Download audio from a YouTube URL as an MP3 file.
 
     Returns the path to the downloaded MP3 file.
     """
+    clean_url = normalize_url(url)
     settings.download_dir.mkdir(parents=True, exist_ok=True)
 
     output_template = str(settings.download_dir / "%(id)s.%(ext)s")
@@ -36,9 +50,38 @@ def download_audio(url: str) -> Path:
     }
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=True)
-        video_id = info["id"]
-        audio_path = settings.download_dir / f"{video_id}.mp3"
+        info = ydl.extract_info(clean_url, download=True)
+        if not info:
+            raise ValueError(f"Could not extract info from URL: {url}")
+
+        # If yt-dlp returned a playlist/tab (e.g. feed/recommended due to invalid URL)
+        if info.get("_type") == "playlist" or ("entries" in info and info["entries"]):
+            entry = next((e for e in info.get("entries", []) if e), None)
+            if entry and "id" in entry:
+                video_id = entry["id"]
+            else:
+                raise ValueError(
+                    f"The URL resolved to a playlist or tab with no playable video: {clean_url}"
+                )
+        else:
+            video_id = info.get("id")
+
+        if not video_id or video_id == "recommended":
+            raise ValueError(
+                f"Invalid video URL or redirected to feed: {clean_url}"
+            )
+
+        # Check requested_downloads first (set by yt-dlp postprocessor)
+        audio_path = None
+        req_downloads = info.get("requested_downloads")
+        if req_downloads and isinstance(req_downloads, list):
+            fp = req_downloads[0].get("filepath")
+            if fp and Path(fp).exists():
+                audio_path = Path(fp)
+
+        # Fallback to standard template path
+        if audio_path is None or not audio_path.exists():
+            audio_path = settings.download_dir / f"{video_id}.mp3"
 
         if not audio_path.exists():
             raise FileNotFoundError(
@@ -59,6 +102,7 @@ def detect_video_language(url: str) -> str | None:
       3. Top-level language field from yt-dlp
       4. ASR auto-caption original language (*-orig key)
     """
+    clean_url = normalize_url(url)
     ydl_opts: dict = {
         "quiet": True,
         "no_warnings": True,
@@ -66,7 +110,7 @@ def detect_video_language(url: str) -> str | None:
     }
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+        info = ydl.extract_info(clean_url, download=False)
 
         original_audio_lang: str | None = None
         default_audio_lang: str | None = None
