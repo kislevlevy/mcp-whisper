@@ -69,7 +69,7 @@ def _transcribe_cli(url: str, language: str, option: str) -> None:
         print(res.option_1_single_line)
 
     if res.option_2_sentences:
-        print("\n=== Option 2: Sentences (New line per sentence: [00:00:39] Huh?) ===")
+        print("\n=== Option 2: Sentences (New line per sentence: [timestamp] text) ===")
         print(res.option_2_sentences)
 
     if res.option_3_segments:
@@ -94,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         "--option",
         default="2",
         choices=["1", "2", "3", "all", "single_line", "sentences", "segments"],
-        help="Transcript return option (default: 2): 1 (single line), 2 ([00:00:39] Huh?), 3 (json segments), or all",
+        help="Transcript return option (default: 2): 1 (single line), 2 ([timestamp] text), 3 (json segments), or all",
     )
 
     args = parser.parse_args(argv)

@@ -39,7 +39,7 @@ Built using the Model Context Protocol (MCP 2.0 / `2026-07-28` protocol) over St
 
 ### 3 Return Options
 
-1. **Option 2 (`return_option="2"` or `"sentences"`) — DEFAULT**: Text where each sentence is on a new line prefixed with its timestamp: `[00:00:39] Huh?`.
+1. **Option 2 (`return_option="2"` or `"sentences"`) — DEFAULT**: Text where each sentence is on a new line prefixed with its timestamp: `[timestamp] text)`.
 2. **Option 1 (`return_option="1"` or `"single_line"`)**: No segments, just one continuous line of text.
 3. **Option 3 (`return_option="3"` or `"segments"`)**: Timestamped segments in JSON format (`[{"start": 0.0, "end": 2.5, "text": "..."}]`).
 4. **All (`return_option="all"`)**: All 3 representations populated in the response object.

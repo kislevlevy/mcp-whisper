@@ -36,7 +36,7 @@ class TranscriptionResult(BaseModel):
     )
     option_2_sentences: str | None = Field(
         default=None,
-        description="Option 2: Just text where each sentence is in a new line formatted like [00:00:39] Huh?",
+        description="Option 2: Just text where each sentence is in a new line formatted like [timestamp] text",
     )
     option_3_segments: list[SegmentInfo] | None = Field(
         default=None,
@@ -73,7 +73,7 @@ mcp = MCPServer(
         "Transcribe YouTube videos to text using Whisper. Call transcribe_video "
         "with a YouTube URL, optionally a language, and return_option ('1', '2', '3', or 'all'). "
         "Option 1: no segments just one line of text. "
-        "Option 2: each sentence on a new line prefixed with [HH:MM:SS] (e.g. [00:00:39] Huh?). "
+        "Option 2: each sentence on a new line prefixed with [HH:MM:SS] (e.g. [timestamp] text). "
         "Option 3: segments in JSON format. "
         "If language is 'auto', checks YouTube metadata first. Uses Whisper Large V3 Turbo "
         "for all languages, and ivrit-ai Large V3 Turbo for Hebrew. Fast GPU acceleration "
@@ -101,7 +101,7 @@ async def transcribe_video(
                       Whisper Large V3 Turbo model with the specified language.
         return_option: Transcript return format:
             - "2" (or "sentences") (DEFAULT): Option 2 - text where each sentence is in a new line
-                                    like [00:00:39] Huh?
+                                    like [timestamp] text
             - "1" (or "single_line"): Option 1 - no segments, just one line of text.
             - "3" (or "segments"): Option 3 - segments in JSON format ([{"start", "end", "text"}]).
             - "all": Returns all 3 format options populated in the response.
