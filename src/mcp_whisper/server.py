@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-import logging
+from typing import Literal
 
-import anyio.to_thread
 from mcp.server import MCPServer
 from pydantic import BaseModel, Field
 
 from .config import settings
-from .downloader import cleanup_audio, detect_video_language, download_audio
-from .transcriber import transcribe, TranscriptSegment
-
-logger = logging.getLogger(__name__)
+from .jobs import Job, jobs
 
 HEALTH_PATH = "/health"
 
@@ -70,108 +66,115 @@ mcp = MCPServer(
     title="YouTube Video Transcriber",
     version="0.1.0",
     instructions=(
-        "Transcribe YouTube videos to text using Whisper. Call transcribe_video "
-        "with a YouTube URL, optionally a language, and return_option ('1', '2', '3', or 'all'). "
-        "Option 1: no segments just one line of text. "
-        "Option 2: each sentence on a new line prefixed with [HH:MM:SS] (e.g. [timestamp] text). "
-        "Option 3: segments in JSON format. "
-        "If language is 'auto', checks YouTube metadata first. Uses Whisper Large V3 Turbo "
-        "for all languages, and ivrit-ai Large V3 Turbo for Hebrew. Fast GPU acceleration "
-        "on Apple Silicon via MLX, and cross-platform CPU/GPU inference via faster-whisper."
+        "Transcribe YouTube videos using background jobs. Call start_transcription once, "
+        "then get_transcription with its job_id and the desired return_option. "
+        "When queued or running, wait poll_after_seconds before checking again; "
+        "do not start another job. Completed responses contain result; failed responses "
+        "contain error. Retry a failed job only with retry_failed=true. "
+        "transcribe_video is a compatibility alias that also returns a job response. "
+        "Return options: '1' single line, '2' timestamped sentence lines (default), "
+        "'3' JSON segments, 'all' all formats. Auto language checks YouTube metadata "
+        "before Whisper detection. Hebrew uses ivrit-ai. Jobs expire on server restart "
+        "or cache eviction."
     ),
 )
 
 
+class TranscriptionJob(BaseModel):
+    job_id: str
+    status: Literal["queued", "running", "completed", "failed"]
+    phase: str = Field(description="Current stage: queued, detecting_language, downloading, transcribing, completed, or failed.")
+    progress: float | None = Field(default=None, description="Approximate audio percentage processed, 0–100; null when unavailable (including MLX).")
+    poll_after_seconds: int | None = None
+    selected_option: str
+    result: TranscriptionResult | None = None
+    error: str | None = None
+
+
+def _option(value: str) -> str:
+    aliases = {
+        "1": "1", "single_line": "1", "single": "1", "one_line": "1",
+        "2": "2", "sentences": "2", "sentence_lines": "2", "lines": "2",
+        "3": "3", "segments": "3", "json": "3", "all": "all",
+    }
+    try:
+        return aliases[str(value).strip().lower()]
+    except KeyError:
+        raise ValueError("return_option must be '1', '2', '3', or 'all'.") from None
+
+
+def _response(job: Job, option: str) -> TranscriptionJob:
+    result = None
+    if job.result is not None:
+        transcript = job.result
+        op1 = transcript.single_line_text if option in ("1", "all") else None
+        op2 = transcript.sentence_lines_text if option in ("2", "all") else None
+        result = TranscriptionResult(
+            selected_option=option,
+            option_1_single_line=op1,
+            option_2_sentences=op2,
+            option_3_segments=[SegmentInfo(start=s.start, end=s.end, text=s.text)
+                               for s in transcript.segments] if option in ("3", "all") else None,
+            text=op1 if option == "1" else op2,
+            language=transcript.language,
+            language_source=job.language_source,
+            engine_used=transcript.engine_used,
+            model_used=transcript.model_used,
+            duration=transcript.duration,
+        )
+    return TranscriptionJob(
+        job_id=job.job_id, status=job.status, phase=job.phase, progress=job.progress,
+        poll_after_seconds=15 if job.status in ("queued", "running") else None,
+        selected_option=option, result=result, error=job.error,
+    )
+
+
 @mcp.tool()
-async def transcribe_video(
+async def start_transcription(
     url: str,
     language: str = "auto",
     return_option: str = "2",
-) -> TranscriptionResult:
-    """Download and transcribe a YouTube video with 3 transcript return options.
+    retry_failed: bool = False,
+) -> TranscriptionJob:
+    """Queue a YouTube transcription and immediately return its job_id and status.
 
-    Args:
-        url: YouTube video URL (e.g. https://www.youtube.com/watch?v=...).
-        language: Language of the video:
-            - "auto": Checks YouTube metadata first (original audio track, default track,
-                      or ASR auto-captions). If detected, uses that language; otherwise
-                      falls back to Whisper auto-detection with the default model.
-            - "he" or "hebrew": Hebrew. Uses ivrit-ai Whisper Large V3 Turbo model.
-            - Any ISO 639-1 code (e.g. "en", "es", "fr", "ja", "de"): Uses default
-                      Whisper Large V3 Turbo model with the specified language.
-        return_option: Transcript return format:
-            - "2" (or "sentences") (DEFAULT): Option 2 - text where each sentence is in a new line
-                                    like [timestamp] text
-            - "1" (or "single_line"): Option 1 - no segments, just one line of text.
-            - "3" (or "segments"): Option 3 - segments in JSON format ([{"start", "end", "text"}]).
-            - "all": Returns all 3 format options populated in the response.
+    Repeated requests for the same video/language/model reuse the job or cached
+    result, regardless of output format. Only one video is processed at a time.
+    Poll get_transcription(job_id, return_option) after poll_after_seconds until
+    completed or failed. Pass the same return_option to polling calls.
 
-    Returns:
-        TranscriptionResult containing the requested format options, language info,
-        and engine/model used.
+    language: 'auto' (metadata then Whisper), 'he'/'hebrew', or an ISO language code.
+    return_option: '1' single line, '2' timestamped sentences, '3' segments, or 'all'.
+    retry_failed: explicitly create a new attempt if the previous attempt failed.
     """
-    lang_clean = (language or "auto").strip().lower()
-    target_language: str | None = None
-    language_source = "user_specified"
+    option = _option(return_option)
+    return _response(jobs.start(url, language, retry_failed), option)
 
-    if lang_clean in ("auto", ""):
-        # Check YouTube metadata first
-        detected = await anyio.to_thread.run_sync(lambda: detect_video_language(url))
-        if detected:
-            target_language = detected.strip().lower()
-            language_source = "youtube_metadata"
-            logger.info("Language detected from YouTube metadata: %s", target_language)
-        else:
-            target_language = None  # let Whisper auto-detect
-            language_source = "whisper_detected"
-            logger.info("Language not in metadata, will use Whisper auto-detection")
-    else:
-        target_language = lang_clean
-        language_source = "user_specified"
 
-    # Download YouTube audio
-    audio_path = await anyio.to_thread.run_sync(lambda: download_audio(url))
+@mcp.tool()
+async def get_transcription(job_id: str, return_option: str = "2") -> TranscriptionJob:
+    """Return job status immediately, or the finished transcript in result.
 
-    try:
-        # Transcribe audio with chunked sentences and appropriate model
-        result = await anyio.to_thread.run_sync(
-            lambda: transcribe(audio_path, target_language)
-        )
+    For queued/running jobs, wait poll_after_seconds before polling again.
+    progress is approximate and may be null; phase always identifies the stage.
+    Failed jobs include error. Unknown/expired IDs require starting again.
+    return_option: '1' single line, '2' timestamped sentences, '3' segments, or 'all'.
+    Results are cached for up to 24 hours (64 finished jobs) in this server process.
+    """
+    option = _option(return_option)
+    return _response(jobs.get(job_id), option)
 
-        opt = str(return_option).strip().lower()
-        include_1 = opt in ("1", "single_line", "single", "one_line", "all")
-        include_2 = opt in ("2", "sentences", "sentence_lines", "lines", "all")
-        include_3 = opt in ("3", "segments", "json", "all")
 
-        op1 = result.single_line_text if include_1 else None
-        op2 = result.sentence_lines_text if include_2 else None
-        op3 = (
-            [
-                SegmentInfo(start=seg.start, end=seg.end, text=seg.text)
-                for seg in result.segments
-            ]
-            if include_3
-            else None
-        )
+@mcp.tool()
+async def transcribe_video(
+    url: str, language: str = "auto", return_option: str = "2",
+) -> TranscriptionJob:
+    """Compatibility alias for start_transcription; returns a job immediately.
 
-        # Primary text field according to selected option
-        primary_text = op1 if opt in ("1", "single_line", "single", "one_line") else op2
-
-        return TranscriptionResult(
-            selected_option=return_option,
-            option_1_single_line=op1,
-            option_2_sentences=op2,
-            option_3_segments=op3,
-            text=primary_text,
-            language=result.language or target_language,
-            language_source=language_source,
-            engine_used=result.engine_used,
-            model_used=result.model_used,
-            duration=result.duration,
-        )
-    finally:
-        # Clean up temporary audio file
-        cleanup_audio(audio_path)
+    This no longer waits for a full transcript. Poll get_transcription with the
+    returned job_id and desired return_option after poll_after_seconds.
+    """
+    return await start_transcription(url, language, return_option)
 
 
 @mcp.custom_route(HEALTH_PATH, methods=["GET"])

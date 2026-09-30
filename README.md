@@ -27,15 +27,59 @@ Built using the Model Context Protocol (MCP 2.0 / `2026-07-28` protocol) over St
 
 ---
 
-## Tool: `transcribe_video`
+## Tools: `start_transcription` and `get_transcription`
 
-### Parameters
+Transcription runs in a background worker. Tool calls return immediately, so a long
+video does not have to finish within the tunnel's request deadline.
+
+1. Call `start_transcription(url, language="auto", return_option="2")`.
+2. Save the returned `job_id`. While status is `queued` or `running`, wait
+   `poll_after_seconds` (15 seconds), then call
+   `get_transcription(job_id, return_option="2")`.
+3. When status is `completed`, the transcript is in `result`. If status is
+   `failed`, inspect `error`; use `start_transcription(..., retry_failed=true)`
+   for an intentional retry.
+
+```json
+{
+  "job_id": "<job id returned by start_transcription>",
+  "status": "running",
+  "phase": "transcribing",
+  "progress": 43.0,
+  "poll_after_seconds": 15,
+  "selected_option": "2",
+  "result": null,
+  "error": null
+}
+```
+
+`progress` is the approximate percentage of audio processed by faster-whisper.
+It is `null` during metadata lookup, download, and MLX inference. `phase` identifies
+these stages; completion reports 100 percent. It is not a time estimate.
+
+Equivalent YouTube watch, short, live, embed, and share URLs reuse the same job for
+the same requested language and model configuration. Output format is independent
+of the job: pass the desired `return_option` on each poll. Hebrew aliases are
+normalized; `auto` and an explicit language are separate requests.
+
+Only one job downloads/transcribes at a time, with at most eight running/queued
+jobs combined. Completed and failed jobs are cached in memory for up to 24 hours,
+with the oldest evicted above 64 finished jobs. Server restarts clear all jobs and
+results. Run one server process/container; this queue is not shared across replicas.
+
+`transcribe_video` remains as an alias for starting a job. **Its response has
+changed:** callers must now poll and read the transcript from `result`.
+Refresh your MCP client's tool list after deploying. The `mcp-whisper transcribe`
+CLI still waits and prints the finished transcript.
+
+### Start Parameters
 
 | Name | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
 | `url` | `string` | *(required)* | YouTube video URL (e.g. `https://www.youtube.com/watch?v=...`) |
 | `language` | `string` | `"auto"` | `"auto"`, `"he"` / `"hebrew"`, or ISO 639-1 code (`"en"`, `"es"`, `"fr"`, etc.) |
 | `return_option` | `string` | `"2"` | `"2"` (sentence lines - **default**), `"1"` (single line), `"3"` (JSON segments), or `"all"` |
+| `retry_failed` | `boolean` | `false` | Start a new attempt only if the cached job failed |
 
 ### 3 Return Options
 
@@ -48,7 +92,7 @@ Built using the Model Context Protocol (MCP 2.0 / `2026-07-28` protocol) over St
 
 ```mermaid
 flowchart TD
-    A["transcribe_video(url, language, return_option)"] --> B{"language == 'auto'?"}
+    A["Background job from start_transcription"] --> B{"language == 'auto'?"}
     B -- Yes --> C["Inspect YouTube Metadata (yt-dlp)"]
     C --> D{"Language in metadata?"}
     D -- "Hebrew ('he')" --> E["Use ivrit-ai Whisper Large V3 Turbo (lang='he')"]
@@ -58,7 +102,7 @@ flowchart TD
     B -- "Specific language ('en', 'es', ...)" --> H["Use Large V3 Turbo with specified lang"]
 ```
 
-### Sample Output (`return_option="all"`)
+### Completed `result` (`return_option="all"`)
 
 ```json
 {
@@ -86,8 +130,13 @@ flowchart TD
 ### Option 1: Docker Compose (Recommended for Containers)
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 ```
+
+To deploy this update, run the build command above from the updated checkout on
+the server. Compose recreates the container, stopping the old in-process work.
+Stop the old ChatGPT retrying conversation and refresh/reconnect the MCP tools
+before starting another transcription.
 
 Check health:
 ```bash
@@ -158,3 +207,4 @@ Add to `claude_desktop_config.json`:
 | `MLX_HEBREW_MODEL` | `mlx-community/ivrit-ai-whisper-large-v3-mlx` | Hebrew MLX model for Apple Silicon |
 | `COMPUTE_TYPE` | `int8` | Quantization for faster-whisper |
 | `DEVICE` | `cpu` | Device for faster-whisper (`cpu`, `cuda`) |
+| `BEAM_SIZE` | `5` | faster-whisper beam size; set to `1` to favor CPU speed over beam-search accuracy |

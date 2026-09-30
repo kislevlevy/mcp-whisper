@@ -58,10 +58,20 @@ def _transcribe_cli(url: str, language: str, option: str) -> None:
     """Transcribe a video directly from the command line for testing."""
     import asyncio
     import json
-    from .server import transcribe_video
+    from .server import start_transcription, get_transcription
 
     print(f"Transcribing {url} (language={language}, option={option})...")
-    res = asyncio.run(transcribe_video(url=url, language=language, return_option=option))
+
+    async def wait_for_result():
+        job = await start_transcription(url=url, language=language, return_option=option)
+        while job.status in ("queued", "running"):
+            await asyncio.sleep(1)
+            job = await get_transcription(job.job_id, return_option=option)
+        if job.status == "failed":
+            raise RuntimeError(job.error)
+        return job.result
+
+    res = asyncio.run(wait_for_result())
     print(f"\n--- Engine: {res.engine_used} | Model: {res.model_used} | Lang: {res.language} ({res.language_source}) ---")
 
     if res.option_1_single_line:

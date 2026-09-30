@@ -45,6 +45,8 @@ def download_audio(url: str) -> Path:
                 "preferredquality": "192",
             }
         ],
+        "noplaylist": True,
+        "socket_timeout": 30,
         "quiet": True,
         "no_warnings": True,
     }
@@ -104,6 +106,8 @@ def detect_video_language(url: str) -> str | None:
     """
     clean_url = normalize_url(url)
     ydl_opts: dict = {
+        "noplaylist": True,
+        "socket_timeout": 30,
         "quiet": True,
         "no_warnings": True,
         "skip_download": True,

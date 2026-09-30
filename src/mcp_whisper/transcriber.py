@@ -12,7 +12,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .config import settings
 
@@ -103,7 +103,8 @@ def _chunk_segments(raw_segments: list[dict[str, Any]]) -> list[TranscriptSegmen
 
 
 def _transcribe_faster_whisper(
-    audio_path: Path, model_id: str, language: str | None
+    audio_path: Path, model_id: str, language: str | None,
+    progress_callback: Callable[[float], None] | None = None,
 ) -> TranscriptResult:
     """Transcribe using faster-whisper (CTranslate2 backend)."""
     from faster_whisper import WhisperModel
@@ -137,6 +138,8 @@ def _transcribe_faster_whisper(
     raw_segments: list[dict[str, Any]] = []
     for seg in segments_iter:
         raw_segments.append({"start": seg.start, "end": seg.end, "text": seg.text})
+        if progress_callback and info.duration > 0:
+            progress_callback(min(99.0, max(0.0, 100.0 * seg.end / info.duration)))
 
     segments = _chunk_segments(raw_segments)
     single_line = " ".join(s.text for s in segments)
@@ -201,7 +204,10 @@ def _transcribe_mlx_whisper(
     )
 
 
-def transcribe(audio_path: Path, language: str | None = None) -> TranscriptResult:
+def transcribe(
+    audio_path: Path, language: str | None = None,
+    progress_callback: Callable[[float], None] | None = None,
+) -> TranscriptResult:
     """Transcribe an audio file using the optimal engine for current platform.
 
     Args:
@@ -231,4 +237,4 @@ def transcribe(audio_path: Path, language: str | None = None) -> TranscriptResul
     # Default / fallback engine: faster-whisper (CTranslate2)
     model_id = settings.fw_hebrew_model if is_hebrew else settings.fw_default_model
     transcribe_lang = "he" if is_hebrew else (None if language in ("auto", None, "") else language.lower().strip())
-    return _transcribe_faster_whisper(audio_path, model_id, transcribe_lang)
+    return _transcribe_faster_whisper(audio_path, model_id, transcribe_lang, progress_callback)
